@@ -13,7 +13,7 @@
   },
   {
     "name": "моды",
-    "description": "steamapps\\common\\Anvil Playtest\\Anvil\\Content\\Paks"
+    "description": "https://canary.discord.com/channels/1333425600362184734/1350802214817632276\n Папка модов: steamapps\\common\\Anvil Playtest\\Anvil\\Content\\Paks"
   },
   {
     "name": "anvil herald",
@@ -22,5 +22,29 @@
   {
     "name": "wiki",
     "description": "https://anvilempires.wiki.gg/"
+  },
+  {
+    "name": "magic Box",
+    "description": "Внутриигровой сундук на devbranch, с помощью которого можно размножать ресурсы без гринда. Предмет, помещённый в волшебную коробку, не пропадёт, если вы его заберёте."
+  },
+  {
+    "name": "steam anvil empires",
+    "description": "https://store.steampowered.com/app/1373910/Anvil_Empires/"
+  },
+  {
+    "name": "правила сервера",
+    "description": "https://canary.discord.com/channels/1333425600362184734/1333770224335585290"
+  },
+  {
+    "name": "siege camp youtube",
+    "description": "https://www.youtube.com/@SiegeCamp/videos"
+  },
+  {
+    "name": "когда early access",
+    "description": "Запланирован в начале 2027 года"
+  },
+  {
+    "name": "выбор ролей ng",
+    "description": "https://canary.discord.com/channels/1333425600362184734/1528173599674859570"
   }
 ]

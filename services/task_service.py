@@ -16,6 +16,21 @@ from utils.logging_setup import action_logger, error_logger
 from utils.permissions import has_permission
 
 
+async def _delete_task_thread(bot: discord.Client, message_id: int) -> None:
+    """Удаляет ветку комментариев задачи.
+
+    У публичной ветки из сообщения id ветки всегда равен id стартового
+    сообщения — удаляем напрямую через API, без зависимости от кэша
+    (архивные ветки в ``message.thread`` / ``get_thread`` часто отсутствуют).
+    """
+    try:
+        await bot.http.delete_channel(message_id)
+    except discord.NotFound:
+        return
+    except Exception as exc:
+        error_logger.error(f"Error deleting task thread {message_id}: {exc}")
+
+
 async def _delete_task_message(
     bot: discord.Client,
     channel_id: str | None,
@@ -23,11 +38,14 @@ async def _delete_task_message(
 ) -> None:
     if not channel_id or not message_id:
         return
+    mid = int(message_id)
+    # Ветку снимаем до сообщения: иначе она остаётся «осиротевшей».
+    await _delete_task_thread(bot, mid)
     try:
         channel = bot.get_channel(int(channel_id))
         if not channel:
             channel = await bot.fetch_channel(int(channel_id))
-        message = await channel.fetch_message(int(message_id))
+        message = await channel.fetch_message(mid)
         await message.delete()
     except Exception as exc:
         error_logger.error(f"Error deleting task message: {exc}")
@@ -50,6 +68,26 @@ async def _delete_messages_batched(
             await asyncio.sleep(config.CLEAR_DELETE_DELAY_SEC)
 
     await asyncio.gather(*(_one(t) for t in tasks))
+
+
+async def _delete_thread_created_notice(
+    channel: discord.abc.Messageable,
+    thread: discord.Thread,
+) -> None:
+    """Убирает системное «создана ветка» из родительского канала."""
+    try:
+        async for msg in channel.history(limit=15):
+            if msg.type != discord.MessageType.thread_created:
+                continue
+            ref = msg.reference
+            if ref is not None and ref.channel_id == thread.id:
+                await msg.delete()
+                return
+            if msg.content == thread.name:
+                await msg.delete()
+                return
+    except Exception as exc:
+        error_logger.error(f"Error deleting thread created notice: {exc}")
 
 
 async def _post_task_comment_thread(
@@ -81,6 +119,7 @@ async def _post_task_comment_thread(
                 name=thread_name[:100],
                 auto_archive_duration=10080,
             )
+            await _delete_thread_created_notice(channel, thread)
 
         mention = f"<@{mention_user_id}> " if mention_user_id else ""
         await thread.send(f"{mention}**{author.display_name}:**\n{text}")
