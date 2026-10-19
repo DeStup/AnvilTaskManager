@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
-# Распаковывает update.zip поверх проекта и пересобирает Docker.
-# .env, data/, logs/ в архиве нет (не в git) — не затираются.
+# Unpack update.zip over the project and rebuild Docker.
+# .env, data/, logs/ are not in the archive - they are kept.
 #
-# Использование на хосте (из корня проекта):
+# Usage on host (from project root):
 #   sh scripts/apply-update.sh
 #   sh scripts/apply-update.sh /path/to/update.zip
 
@@ -13,22 +13,22 @@ cd "$ROOT"
 
 ZIP="${1:-$ROOT/update.zip}"
 if [ ! -f "$ZIP" ]; then
-  echo "Нет файла: $ZIP" >&2
+  echo "File not found: $ZIP" >&2
   exit 1
 fi
 
-echo "Распаковка $ZIP → $ROOT"
+echo "Unpacking $ZIP -> $ROOT"
 unzip -o "$ZIP" -d "$ROOT"
 
 if [ -f "$ROOT/docker-compose.yaml" ] || [ -f "$ROOT/docker-compose.yml" ]; then
-  echo "Пересборка контейнера..."
+  echo "Rebuilding container..."
   if command -v docker >/dev/null 2>&1; then
     docker compose up -d --build
   else
-    echo "docker не найден — файлы обновлены, перезапусти бота сам." >&2
+    echo "docker not found - files updated, restart the bot yourself." >&2
   fi
 else
-  echo "docker-compose не найден — файлы обновлены."
+  echo "docker-compose not found - files updated."
 fi
 
-echo "Готово."
+echo "Done."
