@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import discord
@@ -17,7 +17,7 @@ def build_task_channel_embed(task: dict[str, Any]) -> discord.Embed:
     embed = discord.Embed(
         description=f"```\n{task['description']}\n```",
         color=config.STATUS_COLOR.get(status, discord.Color.blue()),
-        timestamp=datetime.now(),
+        timestamp=datetime.now(timezone.utc),
     )
     embed.add_field(name="👤 Автор", value=f"<@{task['author_id']}>", inline=True)
     embed.add_field(
@@ -36,7 +36,11 @@ def build_task_channel_embed(task: dict[str, Any]) -> discord.Embed:
         )
     else:
         embed.add_field(name="⚙️ Исполнитель", value="❌ Не назначен", inline=True)
-    embed.set_footer(text=f"ID: {task['id']}")
+    war_number = task.get("war_number")
+    footer = f"ID: {task['id']}"
+    if war_number is not None:
+        footer = f"War #{war_number} · {footer}"
+    embed.set_footer(text=footer)
     return embed
 
 
@@ -57,6 +61,12 @@ def build_task_detail_embed(task: dict[str, Any]) -> discord.Embed:
         embed.add_field(
             name="⚙️ Исполнитель",
             value=f"<@{task['executor_id']}>",
+            inline=True,
+        )
+    if task.get("war_number") is not None:
+        embed.add_field(
+            name="⚔️ Война",
+            value=f"#{task['war_number']}",
             inline=True,
         )
     embed.add_field(

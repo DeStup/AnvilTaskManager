@@ -11,6 +11,7 @@ from typing import Any, Callable, Generator, Iterable, Optional, TypeVar
 
 import config
 from utils.formatting import row_to_dict
+from utils.timeutil import utc_now_iso
 
 Row = sqlite3.Row
 T = TypeVar("T")
@@ -70,11 +71,26 @@ def init_db() -> None:
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS wars (
+                number INTEGER PRIMARY KEY,
+                started_at TEXT NOT NULL,
+                ended_at TEXT
+            )
+            """
+        )
+
         task_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(tasks)")
         }
         if "guild_id" not in task_columns:
             conn.execute("ALTER TABLE tasks ADD COLUMN guild_id TEXT")
+        if "war_number" not in task_columns:
+            conn.execute(
+                "ALTER TABLE tasks ADD COLUMN war_number INTEGER "
+                "REFERENCES wars(number)"
+            )
 
         participant_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(participants)")
@@ -95,6 +111,10 @@ def init_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_tasks_executor "
             "ON tasks (executor_id)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tasks_war_number "
+            "ON tasks (war_number)"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_participants_points "
@@ -132,6 +152,15 @@ def init_db() -> None:
             "CREATE INDEX IF NOT EXISTS idx_voice_sessions_user "
             "ON voice_sessions (user_id)"
         )
+
+    _seed_wars_if_needed()
+
+
+def _seed_wars_if_needed() -> None:
+    """Сид войн из war_history.txt + бэкфилл задач по датам."""
+    from services import war_service
+
+    war_service.seed_wars_if_empty()
 
 
 def _run(func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
@@ -208,7 +237,9 @@ def create_task_row(
     author_name: str,
 ) -> dict[str, Any]:
     """INSERT с уникальным id (retry при коллизии)."""
-    now = datetime.now().isoformat()
+    now = utc_now_iso()
+    open_war = get_open_war()
+    war_number = int(open_war["number"]) if open_war else None
     last_error: Exception | None = None
 
     for _ in range(config.TASK_ID_MAX_ATTEMPTS):
@@ -218,9 +249,10 @@ def create_task_row(
                 conn.execute(
                     """
                     INSERT INTO tasks (
-                        id, description, status, author_id, author_name, created_at
+                        id, description, status, author_id, author_name,
+                        created_at, war_number
                     )
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         task_id,
@@ -229,6 +261,7 @@ def create_task_row(
                         author_id,
                         author_name,
                         now,
+                        war_number,
                     ),
                 )
             return {
@@ -246,6 +279,7 @@ def create_task_row(
                 "channel_id": None,
                 "message_id": None,
                 "guild_id": None,
+                "war_number": war_number,
             }
         except sqlite3.IntegrityError as exc:
             last_error = exc
@@ -282,7 +316,7 @@ def try_accept_task(
     Атомарный accept.
     Возвращает (код, задача): ok | own | taken | missing.
     """
-    taken_at = datetime.now().isoformat()
+    taken_at = utc_now_iso()
     with get_connection() as conn:
         cur = conn.execute(
             """
@@ -370,7 +404,7 @@ def try_abandon_task(
 
 
 def try_confirm_task(task_id: str) -> Optional[dict[str, Any]]:
-    completed_at = datetime.now().isoformat()
+    completed_at = utc_now_iso()
     with get_connection() as conn:
         cur = conn.execute(
             """
@@ -446,51 +480,111 @@ def get_completed_tasks() -> list[dict[str, Any]]:
     )
 
 
-def get_rating(limit: int = 10) -> list[dict[str, Any]]:
-    """Участники с выполненными задачами, по убыванию resolved_tasks."""
+def list_wars_with_tasks() -> list[dict[str, Any]]:
+    """Войны, у которых есть хотя бы одна задача."""
     return fetch_all(
         """
-        SELECT user_id, user_name, resolved_tasks, closed_tasks, created_tasks
-        FROM participants
-        WHERE resolved_tasks > 0
-        ORDER BY resolved_tasks DESC, user_name ASC
-        LIMIT ?
-        """,
-        (limit,),
+        SELECT
+            w.number,
+            w.started_at,
+            w.ended_at,
+            COUNT(t.id) AS task_count
+        FROM wars w
+        INNER JOIN tasks t ON t.war_number = w.number
+        GROUP BY w.number
+        ORDER BY w.number DESC
+        """
     )
 
 
-def get_user_rating(user_id: str) -> Optional[dict[str, Any]]:
-    """Позиция и счётчики исполнителя (None, если resolved_tasks = 0)."""
-    return fetch_one(
+def get_rating(
+    limit: int = 10,
+    *,
+    war_number: int | None = None,
+) -> list[dict[str, Any]]:
+    """Топ исполнителей по завершённым задачам (все или за войну)."""
+    if war_number is None:
+        return fetch_all(
+            """
+            SELECT
+                executor_id AS user_id,
+                MAX(executor_name) AS user_name,
+                COUNT(*) AS resolved_tasks
+            FROM tasks
+            WHERE status = 'completed' AND executor_id IS NOT NULL
+            GROUP BY executor_id
+            ORDER BY resolved_tasks DESC, user_name ASC
+            LIMIT ?
+            """,
+            (limit,),
+        )
+    return fetch_all(
         """
         SELECT
-            p.user_id,
-            p.user_name,
-            p.resolved_tasks,
-            p.closed_tasks,
-            p.created_tasks,
+            executor_id AS user_id,
+            MAX(executor_name) AS user_name,
+            COUNT(*) AS resolved_tasks
+        FROM tasks
+        WHERE status = 'completed'
+          AND executor_id IS NOT NULL
+          AND war_number = ?
+        GROUP BY executor_id
+        ORDER BY resolved_tasks DESC, user_name ASC
+        LIMIT ?
+        """,
+        (war_number, limit),
+    )
+
+
+def get_user_rating(
+    user_id: str,
+    *,
+    war_number: int | None = None,
+) -> Optional[dict[str, Any]]:
+    """Позиция исполнителя (None, если нет завершённых задач в выборке)."""
+    if war_number is None:
+        war_filter = ""
+        params: tuple[Any, ...] = (user_id,)
+    else:
+        war_filter = "AND war_number = ?"
+        params = (war_number, user_id)
+
+    return fetch_one(
+        f"""
+        WITH scores AS (
+            SELECT
+                executor_id AS user_id,
+                MAX(executor_name) AS user_name,
+                COUNT(*) AS resolved_tasks
+            FROM tasks
+            WHERE status = 'completed'
+              AND executor_id IS NOT NULL
+              {war_filter}
+            GROUP BY executor_id
+        )
+        SELECT
+            s.user_id,
+            s.user_name,
+            s.resolved_tasks,
             (
                 SELECT COUNT(*) + 1
-                FROM participants o
-                WHERE o.resolved_tasks > 0
-                  AND (
-                    o.resolved_tasks > p.resolved_tasks
+                FROM scores o
+                WHERE
+                    o.resolved_tasks > s.resolved_tasks
                     OR (
-                        o.resolved_tasks = p.resolved_tasks
-                        AND o.user_name < p.user_name
+                        o.resolved_tasks = s.resolved_tasks
+                        AND o.user_name < s.user_name
                     )
                     OR (
-                        o.resolved_tasks = p.resolved_tasks
-                        AND o.user_name = p.user_name
-                        AND o.user_id < p.user_id
+                        o.resolved_tasks = s.resolved_tasks
+                        AND o.user_name = s.user_name
+                        AND o.user_id < s.user_id
                     )
-                )
             ) AS rank
-        FROM participants p
-        WHERE p.user_id = ? AND p.resolved_tasks > 0
+        FROM scores s
+        WHERE s.user_id = ?
         """,
-        (user_id,),
+        params,
     )
 
 
@@ -511,6 +605,129 @@ def delete_tasks_by_statuses(statuses: Iterable[str]) -> None:
 
 def delete_task(task_id: str) -> None:
     execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+
+
+# --- wars ---
+
+def count_wars() -> int:
+    row = fetch_one("SELECT COUNT(*) AS c FROM wars")
+    return int(row["c"]) if row else 0
+
+
+def list_wars(limit: int | None = None) -> list[dict[str, Any]]:
+    if limit is None:
+        return fetch_all(
+            "SELECT number, started_at, ended_at FROM wars "
+            "ORDER BY number DESC"
+        )
+    return fetch_all(
+        "SELECT number, started_at, ended_at FROM wars "
+        "ORDER BY number DESC LIMIT ?",
+        (limit,),
+    )
+
+
+def get_war(number: int) -> Optional[dict[str, Any]]:
+    return fetch_one(
+        "SELECT number, started_at, ended_at FROM wars WHERE number = ?",
+        (number,),
+    )
+
+
+def get_open_war() -> Optional[dict[str, Any]]:
+    return fetch_one(
+        "SELECT number, started_at, ended_at FROM wars "
+        "WHERE ended_at IS NULL ORDER BY number DESC LIMIT 1"
+    )
+
+
+def max_war_number() -> int:
+    row = fetch_one("SELECT MAX(number) AS m FROM wars")
+    if not row or row["m"] is None:
+        return 0
+    return int(row["m"])
+
+
+def insert_wars(wars: list[dict[str, Any]]) -> None:
+    with get_connection() as conn:
+        conn.executemany(
+            """
+            INSERT OR IGNORE INTO wars (number, started_at, ended_at)
+            VALUES (?, ?, ?)
+            """,
+            [
+                (w["number"], w["started_at"], w.get("ended_at"))
+                for w in wars
+            ],
+        )
+
+
+def insert_war(
+    *,
+    number: int,
+    started_at: str,
+    ended_at: str | None,
+) -> None:
+    execute(
+        "INSERT INTO wars (number, started_at, ended_at) VALUES (?, ?, ?)",
+        (number, started_at, ended_at),
+    )
+
+
+def set_war_ended(number: int, ended_at: str) -> None:
+    execute(
+        "UPDATE wars SET ended_at = ? WHERE number = ?",
+        (ended_at, number),
+    )
+
+
+def previous_war_ended_at(before_number: int) -> str | None:
+    """ended_at последней завершённой войны с номером < before_number."""
+    row = fetch_one(
+        "SELECT ended_at FROM wars "
+        "WHERE number < ? AND ended_at IS NOT NULL "
+        "ORDER BY number DESC LIMIT 1",
+        (before_number,),
+    )
+    if not row or not row.get("ended_at"):
+        return None
+    return str(row["ended_at"])
+
+
+def attach_null_tasks_to_war(
+    war_number: int,
+    *,
+    since: str | None = None,
+) -> int:
+    """
+    Проставляет war_number задачам с NULL.
+    since: нижняя граница created_at (обычно конец предыдущей войны).
+    """
+    with get_connection() as conn:
+        if since is None:
+            cur = conn.execute(
+                "UPDATE tasks SET war_number = ? WHERE war_number IS NULL",
+                (war_number,),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE tasks SET war_number = ? "
+                "WHERE war_number IS NULL AND created_at >= ?",
+                (war_number, since),
+            )
+        return int(cur.rowcount)
+
+
+def set_task_war_numbers(updates: list[tuple[int, str]]) -> int:
+    """updates: (war_number, task_id). Возвращает число затронутых строк."""
+    if not updates:
+        return 0
+    with get_connection() as conn:
+        cur = conn.executemany(
+            "UPDATE tasks SET war_number = ? WHERE id = ? AND war_number IS NULL",
+            updates,
+        )
+        return int(cur.rowcount)
 
 
 # --- async wrappers ---
@@ -581,12 +798,24 @@ async def aget_completed_tasks() -> list[dict[str, Any]]:
     return await to_thread(get_completed_tasks)
 
 
-async def aget_rating(limit: int = 10) -> list[dict[str, Any]]:
-    return await to_thread(get_rating, limit)
+async def alist_wars_with_tasks() -> list[dict[str, Any]]:
+    return await to_thread(list_wars_with_tasks)
 
 
-async def aget_user_rating(user_id: str) -> Optional[dict[str, Any]]:
-    return await to_thread(get_user_rating, user_id)
+async def aget_rating(
+    limit: int = 10,
+    *,
+    war_number: int | None = None,
+) -> list[dict[str, Any]]:
+    return await to_thread(get_rating, limit, war_number=war_number)
+
+
+async def aget_user_rating(
+    user_id: str,
+    *,
+    war_number: int | None = None,
+) -> Optional[dict[str, Any]]:
+    return await to_thread(get_user_rating, user_id, war_number=war_number)
 
 
 async def aclear_participants() -> None:

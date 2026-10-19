@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Mapping
 
 import discord
@@ -19,11 +18,13 @@ def format_timestamp(dt_str: str | None, style: str = "f") -> str:
     if not dt_str:
         return "—"
     try:
-        dt = datetime.fromisoformat(dt_str)
+        from utils.timeutil import parse_to_utc
+
+        dt = parse_to_utc(dt_str)
         return f"<t:{int(dt.timestamp())}:{style}>"
     except Exception as exc:
         error_logger.error(f"Error formatting timestamp: {exc}")
-        return dt_str[:16]
+        return "—"
 
 
 def row_to_dict(row: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -72,12 +73,32 @@ async def reply(
     if view is not None:
         kwargs["view"] = view
 
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(**kwargs)
+        else:
+            await interaction.response.send_message(**kwargs)
+    except discord.HTTPException as exc:
+        error_logger.warning("reply failed: %s", exc)
+
+
+async def defer(interaction: discord.Interaction, *, ephemeral: bool = True) -> bool:
+    """
+    ACK interaction. True если defer прошёл (или уже был ACK).
+    False если interaction протух / другой инстанс уже ответил.
+    """
     if interaction.response.is_done():
-        await interaction.followup.send(**kwargs)
-    else:
-        await interaction.response.send_message(**kwargs)
-
-
-async def defer(interaction: discord.Interaction, *, ephemeral: bool = True) -> None:
-    if not interaction.response.is_done():
+        return True
+    try:
         await interaction.response.defer(ephemeral=ephemeral)
+        return True
+    except discord.NotFound:
+        error_logger.warning(
+            "defer failed: unknown interaction "
+            "(слишком долгий ответ или два бота с одним токеном)"
+        )
+        return False
+    except discord.HTTPException as exc:
+        # 40060 — already acknowledged
+        error_logger.warning("defer failed: %s", exc)
+        return interaction.response.is_done()

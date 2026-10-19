@@ -525,49 +525,45 @@ async def show_archive(interaction: discord.Interaction) -> None:
 
 
 async def show_rating(interaction: discord.Interaction) -> None:
-    await defer(interaction)
+    from handlers.views.rating import RatingView, build_rating_embed
 
-    rows = await db.aget_rating()
-    if not rows:
-        await reply(
-            interaction,
+    if not await defer(interaction):
+        return
+
+    wars = await db.alist_wars_with_tasks()
+    if not wars:
+        await interaction.edit_original_response(
             embed=discord.Embed(
                 title="🏆 Рейтинг исполнителей",
-                description="Пока нет исполнителей с выполненными задачами.",
+                description="Нет войн с задачами.",
                 color=discord.Color.gold(),
-            ),
+            )
         )
         return
 
-    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+    # wars уже ORDER BY number DESC — первая = последняя война
+    selected = int(wars[0]["number"])
+
     caller_id = str(interaction.user.id)
+    rows = await db.aget_rating(war_number=selected)
+    me = None
+    if not any(str(r.get("user_id")) == caller_id for r in rows):
+        me = await db.aget_user_rating(caller_id, war_number=selected)
 
-    def format_line(place: int, row: dict[str, Any]) -> str:
-        mark = medals.get(place, f"`{place}.`")
-        count = int(row["resolved_tasks"] or 0)
-        name = row.get("user_name") or "unknown"
-        user_id = row.get("user_id")
-        mention = f"<@{user_id}>" if user_id else name
-        return f"{mark} {mention} — **{count}**"
-
-    lines: list[str] = []
-    in_top = False
-    for i, row in enumerate(rows, start=1):
-        is_you = str(row.get("user_id")) == caller_id
-        if is_you:
-            in_top = True
-        lines.append(format_line(i, row))
-
-    if not in_top:
-        me = await db.aget_user_rating(caller_id)
-        if me:
-            place = int(me["rank"])
-            lines.append("...")
-            lines.append(format_line(place, me))
-
-    embed = discord.Embed(
-        title="🏆 Рейтинг исполнителей",
-        description="\n".join(lines),
-        color=discord.Color.gold(),
+    embed = build_rating_embed(
+        rows,
+        caller_id=caller_id,
+        war_number=selected,
+        me=me,
     )
-    await reply(interaction, embed=embed)
+    view = RatingView(
+        interaction.user.id,
+        wars=wars,
+        selected=selected,
+        caller_id=caller_id,
+    )
+    try:
+        await interaction.edit_original_response(embed=embed, view=view)
+    except discord.HTTPException as exc:
+        error_logger.warning("show_rating edit failed: %s", exc)
+        await reply(interaction, embed=embed, view=view)

@@ -15,6 +15,8 @@ DATA_DIR = BASE_DIR / "data"
 LOG_DIR = BASE_DIR / "logs"
 DB_PATH = DATA_DIR / "tasks.db"
 TAGS_PATH = DATA_DIR / "tags.json"
+# Сид истории войн (в корне репо — попадает в деплой)
+WAR_HISTORY_PATH = BASE_DIR / "war_history.txt"
 
 TOKEN: str | None = os.getenv("DISCORD_TOKEN")
 GUILD_ID: int = int(os.getenv("GUILD", "0"))
@@ -22,6 +24,13 @@ GUILD_ID: int = int(os.getenv("GUILD", "0"))
 ALLOWED_USERS: frozenset[int] = frozenset(
     int(x) for x in os.getenv("ALLOWED_USERS", "").split(",") if x.strip()
 )
+
+# Роль для команд /war (0 = не задана)
+WAR_ROLE_ID: int = int(os.getenv("WAR_ROLE_ID", "0"))
+
+# Fallback-сид, если нет war_history.txt (0 = выкл)
+WAR_SEED_NUMBER: int = int(os.getenv("WAR_SEED_NUMBER", "0"))
+WAR_SEED_STARTED_AT: str = os.getenv("WAR_SEED_STARTED_AT", "").strip()
 
 LOG_CHANNEL_ID: int = int(os.getenv("LOG_CHANNEL_ID", "0"))
 TASKS_CHANNEL_ID: int = int(os.getenv("TASKS_CHANNEL_ID", "0"))
