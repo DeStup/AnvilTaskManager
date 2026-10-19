@@ -1,0 +1,12 @@
+.venv/
+.idea/
+.git/
+__pycache__/
+*.pyc
+.env
+.env.*
+logs/
+data/
+aiperms/
+*.md
+.dockerignore
