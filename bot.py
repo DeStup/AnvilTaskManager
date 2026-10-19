@@ -16,6 +16,7 @@ class TaskBot(discord.Client):
         intents = discord.Intents.default()
         intents.voice_states = True
         intents.guilds = True
+        intents.members = True  # /war reset militia + кэш ролей
         super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
 

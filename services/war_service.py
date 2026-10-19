@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+import discord
 
 import config
 from services import database as db
@@ -216,3 +219,50 @@ async def acurrent_war() -> dict[str, Any] | None:
 
 async def alist_recent_wars(limit: int = 10) -> list[dict[str, Any]]:
     return await db.to_thread(list_recent_wars, limit)
+
+
+async def reset_militia(guild: discord.Guild) -> tuple[int, int, str]:
+    """
+    Снимает роль дружины (MILITIA_ROLE_ID) со всех участников.
+    Возвращает (снято, ошибок, имя роли).
+    """
+    if not config.MILITIA_ROLE_ID:
+        raise WarError("MILITIA_ROLE_ID не задан в .env")
+
+    role = guild.get_role(config.MILITIA_ROLE_ID)
+    if role is None:
+        raise WarError(
+            f"Роль дружины (ID {config.MILITIA_ROLE_ID}) не найдена на сервере."
+        )
+
+    me = guild.me
+    if me is None or not me.guild_permissions.manage_roles:
+        raise WarError("У бота нет права Manage Roles.")
+    if role >= me.top_role:
+        raise WarError(
+            f"Роль {role.mention} выше или равна роли бота — снять нельзя."
+        )
+
+    if not guild.chunked:
+        await guild.chunk(cache=True)
+
+    members = [m for m in role.members]
+    removed = 0
+    failed = 0
+    reason = "/war reset militia — роспуск дружины"
+    for member in members:
+        try:
+            await member.remove_roles(role, reason=reason)
+            removed += 1
+            await asyncio.sleep(0.35)
+        except discord.HTTPException:
+            failed += 1
+
+    system_logger.info(
+        "Militia reset on guild %s: removed=%s failed=%s role=%s",
+        guild.id,
+        removed,
+        failed,
+        role.id,
+    )
+    return removed, failed, role.name

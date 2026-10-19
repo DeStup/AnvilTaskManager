@@ -27,6 +27,8 @@ ALLOWED_USERS: frozenset[int] = frozenset(
 
 # Роль для команд /war (0 = не задана)
 WAR_ROLE_ID: int = int(os.getenv("WAR_ROLE_ID", "0"))
+# Роль дружины — снимается командой /war reset militia
+MILITIA_ROLE_ID: int = int(os.getenv("MILITIA_ROLE_ID", "0"))
 
 # Fallback-сид, если нет war_history.txt (0 = выкл)
 WAR_SEED_NUMBER: int = int(os.getenv("WAR_SEED_NUMBER", "0"))

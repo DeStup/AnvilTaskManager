@@ -9,7 +9,7 @@ from discord import app_commands
 
 from services import war_service
 from services.war_service import WarError
-from utils.formatting import format_timestamp, reply
+from utils.formatting import defer, format_timestamp, reply
 from utils.permissions import has_war_permission
 
 if TYPE_CHECKING:
@@ -124,5 +124,40 @@ def setup(bot: TaskBot) -> None:
                 f"{format_timestamp(w['started_at'], 'd')} → {end}"
             )
         await reply(interaction, "\n".join(lines))
+
+    reset = app_commands.Group(
+        name="reset",
+        description="Сброс / роспуск",
+        parent=war,
+    )
+
+    @reset.command(
+        name="militia",
+        description="Роспуск дружины — снять роль со всех участников",
+    )
+    async def war_reset_militia(interaction: discord.Interaction) -> None:
+        if not has_war_permission(interaction):
+            await reply(interaction, "❌ Недостаточно прав (нужна роль для /war).")
+            return
+        if interaction.guild is None:
+            await reply(interaction, "❌ Команда только на сервере.")
+            return
+        if not await defer(interaction):
+            return
+        try:
+            removed, failed, role_name = await war_service.reset_militia(
+                interaction.guild
+            )
+        except WarError as exc:
+            await reply(interaction, f"❌ {exc}")
+            return
+
+        text = (
+            f"✅ Дружина распущена.\n"
+            f"Роль **{role_name}** снята с участников: **{removed}**"
+        )
+        if failed:
+            text += f"\nНе удалось снять: **{failed}**"
+        await reply(interaction, text)
 
     bot.tree.add_command(war)
