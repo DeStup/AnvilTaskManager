@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -69,9 +68,10 @@ class SteamProfile:
     days_since_last_ban: int | None = None
     economy_ban: str = "none"
     community_banned: bool = False
-    # games
+    # games / level
     games_visible: bool = False
     game_count: int | None = None
+    steam_level: int | None = None
     anvil: SteamGame | None = None
     anvil_prealpha: SteamGame | None = None
     error: str | None = None
@@ -321,34 +321,39 @@ async def fetch_steam_profile(ref: str) -> SteamProfile:
             if profile.vac_banned or profile.number_of_game_bans:
                 profile.days_since_last_ban = int(days or 0)
 
-        # Часы по конкретным app id (не «наличие в библиотеке»)
+        level_data = await _get_json(
+            session,
+            "/IPlayerService/GetSteamLevel/v1/",
+            {"key": api_key, "steamid": steam_id},
+        )
+        level_resp = (level_data or {}).get("response") or {}
+        if "player_level" in level_resp:
+            profile.steam_level = int(level_resp["player_level"])
+
+        # Полная библиотека: число игр + часы Anvil
         owned = await _get_json(
             session,
             "/IPlayerService/GetOwnedGames/v1/",
             {
                 "key": api_key,
-                "input_json": json.dumps(
-                    {
-                        "steamid": int(steam_id),
-                        "include_appinfo": True,
-                        "include_played_free_games": True,
-                        "appids_filter": list(_ANVIL_APP_IDS),
-                    }
-                ),
+                "steamid": steam_id,
+                "include_appinfo": 0,
+                "include_played_free_games": 1,
             },
         )
         owned_resp = (owned or {}).get("response") or {}
-        # Пустой response {} при скрытых деталях игр; при доступе — game_count/games
         if owned is not None and ("game_count" in owned_resp or "games" in owned_resp):
             profile.games_visible = True
             games_raw = owned_resp.get("games") or []
             profile.game_count = int(owned_resp.get("game_count") or len(games_raw))
             for g in games_raw:
-                _apply_anvil_playtime(profile, _parse_game(g))
+                app_id = int(g.get("appid") or 0)
+                if app_id in _ANVIL_APP_IDS:
+                    _apply_anvil_playtime(profile, _parse_game(g))
         else:
             profile.games_visible = False
 
-        # Дополняем playtime из недавних (иногда есть часы, которых нет в filter)
+        # Дополняем playtime из недавних
         recent = await _get_json(
             session,
             "/IPlayerService/GetRecentlyPlayedGames/v1/",
@@ -356,8 +361,11 @@ async def fetch_steam_profile(ref: str) -> SteamProfile:
         )
         recent_resp = (recent or {}).get("response") or {}
         if "games" in recent_resp:
-            profile.games_visible = True
+            if not profile.games_visible:
+                profile.games_visible = True
             for g in recent_resp.get("games") or []:
-                _apply_anvil_playtime(profile, _parse_game(g))
+                app_id = int(g.get("appid") or 0)
+                if app_id in _ANVIL_APP_IDS:
+                    _apply_anvil_playtime(profile, _parse_game(g))
 
         return profile

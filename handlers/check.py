@@ -194,6 +194,17 @@ def _build_steam_embed(profile: SteamProfile, _ref: str) -> discord.Embed:
     title = profile.persona_name or "Steam"
     link = profile.profile_url or f"https://steamcommunity.com/profiles/{profile.steam_id}"
     embed = discord.Embed(title=f"Steam — {title}", url=link, color=color)
+
+    level_text = (
+        str(profile.steam_level) if profile.steam_level is not None else "скрыто"
+    )
+    games_text = (
+        str(profile.game_count)
+        if profile.games_visible and profile.game_count is not None
+        else "скрыто"
+    )
+    embed.add_field(name="Уровень", value=level_text, inline=True)
+    embed.add_field(name="Игр", value=games_text, inline=True)
     if profile.country_code:
         embed.add_field(name="Страна", value=profile.country_code, inline=True)
 
