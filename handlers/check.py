@@ -182,11 +182,18 @@ def _build_steam_embed(profile: SteamProfile, _ref: str) -> discord.Embed:
         or profile.number_of_game_bans
         or current_ban
     )
+    low_level = profile.steam_level is not None and profile.steam_level < 3
+    few_games = (
+        profile.games_visible
+        and profile.game_count is not None
+        and profile.game_count < 10
+    )
 
-    # Красный: активный бан или Steam < 1 года; рыжий: были баны в прошлом
+    # Красный: активный бан или Steam < 1 года
+    # Рыжий: были баны / уровень < 3 / игр < 10
     if current_ban or (steam_age_days is not None and steam_age_days < 365):
         color = discord.Color.red()
-    elif had_bans:
+    elif had_bans or low_level or few_games:
         color = discord.Color.orange()
     else:
         color = discord.Color.green()
