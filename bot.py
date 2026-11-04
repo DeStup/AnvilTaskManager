@@ -17,6 +17,8 @@ class TaskBot(discord.Client):
         intents.voice_states = True
         intents.guilds = True
         intents.members = True  # /war reset militia + кэш ролей
+        # Нужен для /admin check: без него message.content пустой
+        intents.message_content = True
         super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
 

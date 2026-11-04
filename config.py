@@ -25,6 +25,11 @@ ALLOWED_USERS: frozenset[int] = frozenset(
     int(x) for x in os.getenv("ALLOWED_USERS", "").split(",") if x.strip()
 )
 
+# Steam Web API (для /admin check)
+STEAM_API_KEY: str = os.getenv("STEAM_API_KEY", "").strip()
+ANVIL_EMPIRES_APP_ID: int = 1373910
+ANVIL_EMPIRES_PREALPHA_APP_ID: int = 2383950
+
 # Роль для команд /war (0 = не задана)
 WAR_ROLE_ID: int = int(os.getenv("WAR_ROLE_ID", "0"))
 # Роль дружины — снимается командой /war reset militia

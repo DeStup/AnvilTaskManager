@@ -13,7 +13,7 @@ Discord-бот для учёта задач клана **Anvil Empires (NG)**: �
 1. Откройте [Discord Developer Portal](https://discord.com/developers/applications).
 2. **New Application** → задайте имя.
 3. Вкладка **Bot** → **Reset Token** → скопируйте токен (`DISCORD_TOKEN`).
-4. Включите Privileged Gateway Intent при необходимости (для войса достаточно стандартных intents + Voice States — они уже заданы в коде).
+4. Privileged Gateway Intents: **Message Content Intent** (нужен для `/admin check` — читать текст заявок) и при необходимости Server Members Intent; Voice States уже в коде.
 5. **OAuth2 → URL Generator**:
    - Scopes: `bot`, `applications.commands`
    - Bot Permissions: как минимум `Send Messages`, `Embed Links`, `Read Message History`, `Connect`/`View Channels` для войса; для админ-функций удобнее `Manage Messages` (удаление сообщений задач).

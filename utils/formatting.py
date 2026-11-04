@@ -61,6 +61,7 @@ async def reply(
     content: str | None = None,
     *,
     embed: discord.Embed | None = None,
+    embeds: list[discord.Embed] | None = None,
     view: discord.ui.View | None = None,
     ephemeral: bool = True,
 ) -> None:
@@ -68,7 +69,9 @@ async def reply(
     kwargs: dict[str, Any] = {"ephemeral": ephemeral}
     if content is not None:
         kwargs["content"] = content
-    if embed is not None:
+    if embeds is not None:
+        kwargs["embeds"] = embeds
+    elif embed is not None:
         kwargs["embed"] = embed
     if view is not None:
         kwargs["view"] = view

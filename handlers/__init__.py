@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from handlers import events, tags, tasks, voice, wars
+from handlers import check, events, tags, tasks, voice, wars
 
 if TYPE_CHECKING:
     from bot import TaskBot
@@ -17,3 +17,4 @@ def setup(bot: TaskBot) -> None:
     tags.setup(bot)
     voice.setup(bot)
     wars.setup(bot)
+    check.setup(bot)
